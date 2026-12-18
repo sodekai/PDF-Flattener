@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>PDF → Images → PDF</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f5f7; color: #222; }
+  main { max-width: 700px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 1.6rem; margin-bottom: 4px; }
+  p.sub { color: #666; margin-top: 0; }
+  #drop { border: 3px dashed #9aa4b2; border-radius: 14px; background: #fff;
+          padding: 50px 20px; text-align: center; cursor: pointer; transition: .15s; }
+  #drop.over { border-color: #2563eb; background: #eef4ff; }
+  #drop strong { font-size: 1.15rem; }
+  .row { display: flex; gap: 16px; align-items: center; margin: 18px 0; flex-wrap: wrap; }
+  select, button { font-size: .95rem; padding: 8px 12px; border-radius: 8px; border: 1px solid #ccc; }
+  button { background: #2563eb; color: #fff; border: none; cursor: pointer; }
+  button:disabled { background: #9aa4b2; cursor: default; }
+  #status { margin: 10px 0; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PDF → Images → PDF</h1>
+  <p class="sub">Le serveur convertit chaque page en image puis reconstruit un PDF. Rien n'est enregistré : tout se fait en mémoire.</p>
+
+  <div id="drop">
+    <strong>Glisse ton PDF ici</strong><br>
+    <span>ou clique pour choisir un fichier</span>
+    <input type="file" id="file" accept="application/pdf" hidden>
+  </div>
+
+  <div class="row">
+    <label>Qualité (DPI)
+      <select id="dpi">
+        <option value="72">72 (léger)</option>
+        <option value="150" selected>150 (standard)</option>
+        <option value="300">300 (haute)</option>
+      </select>
+    </label>
+    <label>Format image
+      <select id="fmt">
+        <option value="jpeg" selected>JPEG (plus léger)</option>
+        <option value="png">PNG (sans perte)</option>
+      </select>
+    </label>
+    <button id="download" disabled>Télécharger le PDF</button>
+  </div>
+  <div id="status"></div>
+</main>
+
+<script>
+const drop = document.getElementById("drop");
+const fileInput = document.getElementById("file");
+const statusEl = document.getElementById("status");
+const dlBtn = document.getElementById("download");
+let outBlob = null, outName = "resultat.pdf";
+
+drop.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", e => { if (e.target.files[0]) handle(e.target.files[0]); fileInput.value = ""; });
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) handle(f); });
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
+
+dlBtn.addEventListener("click", () => {
+  if (!outBlob) return;
+  const url = URL.createObjectURL(outBlob);
+  const a = document.createElement("a");
+  a.href = url; a.download = outName; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+async function handle(file) {
+  if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
+    statusEl.textContent = "❌ Ce n'est pas un PDF."; return;
+  }
+  outBlob = null; dlBtn.disabled = true;
+  outName = file.name.replace(/\.pdf$/i, "") + "_image.pdf";
+  statusEl.textContent = "⏳ Conversion en cours…";
+  const dpi = document.getElementById("dpi").value;
+  const fmt = document.getElementById("fmt").value;
+  try {
+    // Corps brut (pas de multipart) : le serveur lit tout en mémoire.
+    const res = await fetch(`/convert?dpi=${dpi}&fmt=${fmt}`, {
+      method: "POST", headers: { "Content-Type": "application/pdf" }, body: file, cache: "no-store"
+    });
+    if (!res.ok) throw new Error(await res.text());
+    outBlob = await res.blob();
+    statusEl.textContent = `✅ Terminé (${(outBlob.size / 1048576).toFixed(2)} Mo).`;
+    dlBtn.disabled = false;
+  } catch (err) {
+    statusEl.textContent = "❌ " + (err.message || err);
+  }
+}
+</script>
+</body>
+</html>

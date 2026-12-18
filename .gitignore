@@ -1,0 +1,9 @@
+# Exécutables compilés (recompiler avec build.bat)
+PDF Image/
+Aplatir PDF/
+build/
+dist/
+*.spec
+
+__pycache__/
+*.pyc
